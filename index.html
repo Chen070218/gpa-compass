@@ -1700,6 +1700,17 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     window.scrollTo({top:0,behavior:'smooth'});
   });
 
+  // Start fetching the OCR engine in the background as soon as the page is usable,
+  // so first-time visitors usually find it already cached when they reach 成绩单.
+  (function scheduleOcrPreload(){
+    var run=function(){ preloadOcr(); };
+    if('requestIdleCallback' in window){
+      window.requestIdleCallback(run, {timeout: 5000});
+    }else{
+      setTimeout(run, 2500);
+    }
+  })();
+
   el('tgSlider') && el('tgSlider').addEventListener('input', function(){
     setTarget(this.value, true);
   });
