@@ -749,7 +749,7 @@ textarea:focus{outline:0;border-color:#B9C8FF;box-shadow:0 0 0 4px #E8EDFF}
 <div class="toast" id="toast"></div>
 
 <footer style="text-align:center;color:#9AA8BF;font-size:11px;line-height:1.9;padding:22px 16px 8px">
-  绩点罗盘 v2.7 · 核心功能完全离线（图片识别引擎已内置在本站），数据只存在你这台设备的浏览器里<br>
+  绩点罗盘 v2.8 · 核心功能完全离线（图片识别引擎已内置在本站），数据只存在你这台设备的浏览器里<br>
   按大纲分类 · 可导入自己的课程清单 · 图片识别首次约 7 MB（本站直连，之后浏览器缓存秒开）
 </footer>
 
@@ -981,6 +981,19 @@ function bestMatch(name){
   }
   return best;
 }
+/* OCR often leaves symbol/number noise in the course name ("German! / 43");
+   match on the letters-only version as a second chance. */
+function matchCourse(name){
+  var n=String(name||'').replace(/\u00a0/g,' ').trim();
+  var m=bestMatch(n);
+  if(m && m.score>=0.72) return m;
+  var stripped=n.replace(/[^\u4e00-\u9fa5A-Za-z\s/]/g,' ').replace(/\s+/g,' ').trim();
+  if(stripped && stripped!==n){
+    var m2=bestMatch(stripped);
+    if(m2 && m2.score>=(m?m.score:0)) return m2;
+  }
+  return m;
+}
 
 var BLOCK = /(total|gpa|average|avg|sum|credit|credits|加权|平均|总学分|成绩单|transcript|semester|学年|学期|page)/i;
 
@@ -1004,8 +1017,12 @@ function parseLine(line){
 function cleanOcr(t){
   var s=String(t||'')
     .replace(/\u00a0/g,' ')
-    .replace(/[|｜]/g,' I ')
-    .replace(/(^|\s)[lI](\s|$)/g, function(m,a,b,c){ return a+'I'+c; })
+    // Table grid lines are often read as pipes or as "I123"-style noise; drop
+    // them instead of turning them into roman numerals.
+    .replace(/\s*[|｜]\s*/g,' ')
+    .replace(/(^|\s)[Il]\d{2,3}(?=\s|$)/g,'$1')
+    // OCR likes to insert spaces between CJK characters; glue them back.
+    .replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5])/g,'$1')
     .replace(/[ \t]+/g,' ')
     .replace(/\s*\n\s*/g,'\n')
     .replace(/\n{2,}/g,'\n')
@@ -1015,6 +1032,7 @@ function cleanOcr(t){
     var m=line.match(/^(.*?)(\s+\d{1,3}(?:\.\d+)?\s+\d{1,3}(?:\.\d+)?)\s*$/);
     if(!m) return line;
     var head=m[1].replace(/(I{1,3}|IV|V|VI{0,3})(\d{1,2})(?!\d)/g,'$1');
+    head=head.replace(/[!¦]/g,' ').replace(/\s+/g,' ').trim();
     head=head.replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5])/g,'$1');
     return (head+m[2]).trim();
   }).join('\n');
@@ -1779,7 +1797,9 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
       html+='<tr>'+
         '<td class="nm">'+esc(p.name)+'</td>'+
         '<td class="c" style="font-size:11.5px">'+semTxt+'</td>'+
-        '<td class="c">'+(p.cr!=null?p.cr:'—')+'</td>'+
+        '<td class="c">'+(p.cr!=null?p.cr:'—')+
+          (p.note?'<div style="font-size:10.5px;color:#B45309;margin-top:2px;font-weight:600">'+esc(p.note)+'</div>':'')+
+        '</td>'+
         '<td class="c">'+(p.grade!=null?p.grade:'—')+'</td>'+
         '<td>'+src+'</td>'+
       '</tr>';
@@ -1793,10 +1813,10 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     if(!txt.trim()){ toast('先粘贴成绩单文字'); return; }
     var parsed=parseTranscript(txt);
     if(!parsed.length){ el('parseMsg').textContent='没识别到课程行。请确认格式是“课程名 + 学分 + 分数”。'; return; }
-    var hit=0, custom=0, docSem=0, prev=[];
+    var hit=0, custom=0, docSem=0, crFixed=0, crWarn=0, prev=[];
     parsed.forEach(function(p){
-      var m=bestMatch(p.name);
-      var target=null;
+      var m=matchCourse(p.name);
+      var target=null, note=null;
       if(m && m.score>=0.72){
         var c=m.cat;
         var cand=state.rows.filter(function(r){ return r.id===c.id && r.grade==null; });
@@ -1804,12 +1824,22 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
         if(cand.length) target=cand[0];
       }
       if(target){
+        var planCr=(c.cr!=null && !isNaN(+c.cr)) ? +c.cr : null;
         target.grade=p.grade;
         if(p.cr) target.cr=p.cr;
+        // The syllabus credit is authoritative: an OCR slip of one or two credits
+        // would quietly corrupt the weighted average, so snap it back.
+        if(planCr && p.cr && +p.cr!==planCr && Math.abs(+p.cr-planCr)<=2){
+          target.cr=planCr; crFixed=1;
+          note='学分已按大纲校正：识别 '+p.cr+' → '+planCr;
+        }else if(planCr && p.cr && +p.cr!==planCr){
+          crWarn=1;
+          note='学分与大纲不一致：识别 '+p.cr+' / 大纲 '+planCr+'，请核对';
+        }
         target.count = true;
         hit++;
         prev.push({name:p.name, sem:target.sem, semSrc:'plan',
-                   cr:target.cr, grade:p.grade, kind:'match'});
+                   cr:target.cr, grade:p.grade, kind:'match', note:note});
       }else{
         var isCul=/文化|culture/i.test(p.name);
         var sem = (p.sem!=null) ? p.sem : null;
@@ -1819,13 +1849,15 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
           count:true, custom:true, cat:isCul?'课外':'其他'});
         custom++;
         prev.push({name:p.name, sem:sem, semSrc:(sem!=null?'doc':'none'),
-                   cr:p.cr, grade:p.grade, kind:'new'});
+                   cr:p.cr, grade:p.grade, kind:'new', note:null});
       }
     });
     save(); renderAll();
     renderParsePreview(prev);
     el('parseMsg').innerHTML='识别到 <b>'+parsed.length+'</b> 行：对上培养方案 <b>'+hit+
       '</b> 门，新增 <b>'+custom+'</b> 条'+
+      (crFixed? '；<b style="color:#B45309">'+crFixed+'</b> 门学分按大纲自动校正（识别数字差 1–2 时修正）':'')+
+      (crWarn? '；<b style="color:#DC4B3E">'+crWarn+'</b> 门学分与大纲不一致，请核对':'')+
       (docSem? '（其中 <b>'+docSem+'</b> 条从成绩单里读到了学期）':'')+
       '。学期归属见下表，也可以在成绩表里直接改。';
     toast('已填入 '+parsed.length+' 行');
@@ -1900,7 +1932,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
       }
     });
   }
-  window.GPACompass = { ocr:ocrFromDataUrl, parse:parseTranscript, clean:cleanOcr, version:'2.7' };
+  window.GPACompass = { ocr:ocrFromDataUrl, parse:parseTranscript, clean:cleanOcr, version:'2.8' };
 
   el('btnDemo').addEventListener('click', function(){
     if(!confirm('重新载入默认大纲与示例成绩（会清空当前填写）？')) return;
@@ -1911,6 +1943,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
 
   /* ---------- 图片识别（OCR） ---------- */
   var ocrUrl=null, ocrBusy=false, tw=null, tessPromise=null, ocrMode=null, ocrPreStarted=false;
+  var ocrProgressBase=30, ocrProgressSpan=70;
 
   function ocrBaseUrl(){
     var p=location.pathname||'/';
@@ -1961,7 +1994,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
                    'loading language traineddata':'下载语言包…','initializing api':'初始化 API…',
                    'recognizing text':'正在识别…'};
           var label=map[m.status]||m.status||'处理中…';
-          var pct2 = m.status==='recognizing text' ? 30+(m.progress||0)*70 : (m.progress||0)*25;
+          var pct2 = m.status==='recognizing text' ? ocrProgressBase+(m.progress||0)*ocrProgressSpan : (m.progress||0)*25;
           ocrMsg(label+(m.progress!=null?' '+Math.round(m.progress*100)+'%':''), pct2);
         }
       };
@@ -1997,19 +2030,70 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
       if(p) p.textContent='识别引擎：预载失败（首次需联网下载约 7 MB）。可以重开本页重试，或改用手机提取文字。';
     });
   }
+  // Find the non-white content box (screenshots often have huge white margins;
+  // cropping them lets the same scaling budget make the text much larger).
+  function contentBox(img){
+    var w0=img.naturalWidth||img.width||0, h0=img.naturalHeight||img.height||0;
+    if(!w0||!h0) return null;
+    var sw=Math.min(800,w0), sc=sw/w0, sh=Math.max(1,Math.round(h0*sc));
+    var c=document.createElement('canvas'); c.width=sw; c.height=sh;
+    var g=c.getContext('2d');
+    g.fillStyle='#fff'; g.fillRect(0,0,sw,sh);
+    g.drawImage(img,0,0,sw,sh);
+    var d;
+    try{ d=g.getImageData(0,0,sw,sh).data; }catch(e){ return {x:0,y:0,w:w0,h:h0}; }
+    var minx=sw, miny=sh, maxx=-1, maxy=-1, i, x, y;
+    for(y=0;y<sh;y++){
+      for(x=0;x<sw;x++){
+        i=(y*sw+x)*4;
+        if(d[i]<232 || d[i+1]<232 || d[i+2]<232){
+          if(x<minx) minx=x; if(x>maxx) maxx=x;
+          if(y<miny) miny=y; if(y>maxy) maxy=y;
+        }
+      }
+    }
+    if(maxx<0) return {x:0,y:0,w:w0,h:h0};
+    var pad=10;
+    var bx=Math.max(0,(minx-pad)/sc), by=Math.max(0,(miny-pad)/sc);
+    var bw=Math.min(w0-bx,(maxx-minx+1+2*pad)/sc), bh=Math.min(h0-by,(maxy-miny+1+2*pad)/sc);
+    if(bw<20 || bh<20) return {x:0,y:0,w:w0,h:h0};
+    return {x:bx, y:by, w:bw, h:bh};
+  }
   function prepCanvas(img){
-    var w=img.naturalWidth||img.width||0, h=img.naturalHeight||img.height||0;
-    if(!w||!h) return null;
-    var scale = w<1200 ? Math.min(2.2, 1600/w) : Math.min(1, 1800/w);
-    var cw=Math.round(w*scale), ch=Math.round(h*scale);
+    var w0=img.naturalWidth||img.width||0, h0=img.naturalHeight||img.height||0;
+    if(!w0||!h0) return null;
+    var bb=contentBox(img) || {x:0,y:0,w:w0,h:h0};
+    // Scale so the glyphs are big enough for the Chinese model: small 1x
+    // screenshots are the main accuracy killer. Cap the long side for speed.
+    var scale;
+    if(bb.w<1600) scale=Math.min(3.2, 1600/bb.w, 2600/bb.h);
+    else scale=Math.min(1, 2000/bb.w, 3000/bb.h);
+    scale=Math.max(scale, 0.25);
+    var cw=Math.max(1,Math.round(bb.w*scale)), ch=Math.max(1,Math.round(bb.h*scale));
     var c=document.createElement('canvas'); c.width=cw; c.height=ch;
     var g=c.getContext('2d');
     g.fillStyle='#fff'; g.fillRect(0,0,cw,ch);
-    g.drawImage(img,0,0,cw,ch);
+    g.drawImage(img, bb.x, bb.y, bb.w, bb.h, 0, 0, cw, ch);
     try{
-      var d=g.getImageData(0,0,cw,ch), p=d.data, i, v;
+      var d=g.getImageData(0,0,cw,ch), p=d.data, i, x, y, v, n;
+      // 1) Grayscale.
       for(i=0;i<p.length;i+=4){
         v=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2];
+        p[i]=p[i+1]=p[i+2]=v;
+      }
+      // 2) Erase long straight table rules. Tesseract otherwise reads the grid
+      //    as pipes/letters and the course rows no longer parse.
+      for(x=0;x<cw;x++){
+        n=0; for(y=0;y<ch;y++){ if(p[(y*cw+x)*4]<210) n++; }
+        if(n>ch*0.35){ for(y=0;y<ch;y++){ i=(y*cw+x)*4; p[i]=p[i+1]=p[i+2]=255; } }
+      }
+      for(y=0;y<ch;y++){
+        n=0; for(x=0;x<cw;x++){ if(p[(y*cw+x)*4]<210) n++; }
+        if(n>cw*0.35){ for(x=0;x<cw;x++){ i=(y*cw+x)*4; p[i]=p[i+1]=p[i+2]=255; } }
+      }
+      // 3) Threshold.
+      for(i=0;i<p.length;i+=4){
+        v=p[i];
         v = v<120 ? Math.max(0,v-16) : Math.min(255,v+24);
         p[i]=p[i+1]=p[i+2]=v;
       }
@@ -2017,19 +2101,52 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     }catch(e){}
     return c;
   }
+  // Score one OCR result by how well it parses into syllabus courses; used to
+  // choose between two page-segmentation modes when the first one looks weak.
+  function scoreOcrText(text){
+    var rows=[];
+    try{ rows=parseTranscript(text); }catch(e){}
+    if(!rows.length) return {score:-1, rows:0, hit:0};
+    var hit=0, sum=0;
+    rows.forEach(function(r){
+      var m=matchCourse(r.name);
+      if(m && m.score>=0.72){ hit++; sum+=m.score; }
+    });
+    return {score:hit*10+(sum/Math.max(1,hit))*4+Math.min(rows.length,30)*0.15,
+            rows:rows.length, hit:hit};
+  }
+  function ocrPass(w, cv, psm, base, span){
+    if(base!=null){ ocrProgressBase=base; ocrProgressSpan=span; }
+    try{ w.setParameters({tessedit_pageseg_mode:psm}); }catch(e){}
+    return w.recognize(cv).then(function(res){
+      var text=cleanOcr((res && res.data && res.data.text) || '');
+      var q=scoreOcrText(text);
+      q.text=text;
+      q.psm=psm;
+      q.conf=(res && res.data && typeof res.data.confidence==='number') ? res.data.confidence : 0;
+      return q;
+    });
+  }
   function ocrImageEl(img){
     return ensureWorker().then(function(w){
       var cv=prepCanvas(img);
       if(!cv) throw new Error('图片还没加载完');
-      return w.recognize(cv);
-    }).then(function(res){
-      return cleanOcr((res && res.data && res.data.text) || '');
+      ocrMsg('正在识别（排版模式 1/2）…', 25);
+      return ocrPass(w, cv, '6', 25, 70).then(function(a){
+        // A table screenshot usually parses well as one uniform block. Only try
+        // the single-column mode when the first result is clearly unusable.
+        if(a.rows>=4) return a;
+        ocrMsg('正在识别（排版模式 2/2）…', 65);
+        return ocrPass(w, cv, '4', 65, 30).then(function(b){
+          return (b.score>a.score+0.5) ? b : a;
+        });
+      });
     });
   }
   function ocrFromDataUrl(url){
     return new Promise(function(res,rej){
       var im=new Image();
-      im.onload=function(){ ocrImageEl(im).then(res, rej); };
+      im.onload=function(){ ocrImageEl(im).then(function(r){ res(r.text); }, rej); };
       im.onerror=function(){ rej(new Error('图片读取失败')); };
       im.src=url;
     });
@@ -2059,7 +2176,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     var rows=[];
     try{ rows=parseTranscript(t); }catch(e){}
     var hit=0;
-    rows.forEach(function(r){ var m=bestMatch(r.name); if(m && m.score>=0.72) hit++; });
+    rows.forEach(function(r){ var m=matchCourse(r.name); if(m && m.score>=0.72) hit++; });
     el('ocrStat').textContent='已送入识别框：'+rows.length+' 行，其中 '+hit+' 门能对上课程。';
     toast('已送入识别框，请核对');
     var box=el('pasteBox');
@@ -2073,12 +2190,20 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     el('btnOcr').disabled=true; el('btnOcr').textContent='识别中…';
     el('ocrStat').textContent='';
     ocrMsg('加载识别引擎…', 4);
-    ocrImageEl(img).then(function(text){
+    ocrImageEl(img).then(function(r){
+      var text=r.text||'';
       el('ocrText').value=text;
       var lines=text.split(/\r?\n/).filter(function(s){ return s.trim(); }).length;
       ocrMsg('识别完成', 100);
-      el('ocrStat').textContent='识别出 '+lines+' 行文字，核对无误后送进识别框。';
+      var conf=Math.round(r.conf||0);
+      var q='识别出 '+lines+' 行文字';
+      if(conf) q+='（置信度 '+conf+'%）';
+      q+='，核对无误后送进识别框。';
+      if(r.hit) q+=' 其中 '+r.hit+' 门对得上课名。';
+      if(!r.hit && r.rows) q+=' 没对上课名：建议只截课程表区域、对准光线重拍，或用手机提取文字。';
+      el('ocrStat').textContent=q;
       ocrToBox();
+      if(conf) el('ocrStat').textContent += '（识别置信度 '+conf+'%）';
     }).catch(function(e){
       ocrMsg('识别失败', 0);
       el('ocrStat').textContent='没能加载识别引擎（需要联网）。可以：①连 WiFi 重试；②用手机「智慧识屏」把文字复制出来；③直接在下面逐门填分。';
