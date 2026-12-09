@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -492,9 +492,10 @@ textarea:focus{outline:0;border-color:#B9C8FF;box-shadow:0 0 0 4px #E8EDFF}
     <div class="card sec no-print" style="margin-top:14px">
       <h2><span class="dot"></span>图片识别（拍照 / 截图）</h2>
       <p class="desc">
-        选一张成绩单图片，自动转成文字。第一次用会下载识别引擎（约 7 MB，之后浏览器会缓存）；识别结果会自动送进下面的识别框，<b>请务必核对再填入</b>。
-        手机也可以用系统自带的「智慧识屏 / 提取文字」，把文字复制过来更准。
+        选一张成绩单图片，自动转成文字。识别引擎已内置在本站（首次约 7 MB，之后走浏览器缓存、秒开）；打开这一页时后台就会开始预载。
+        识别结果会自动送进下面的识别框，<b>请务必核对再填入</b>。手机也可以用系统自带的「智慧识屏 / 提取文字」，把文字复制过来更准。
       </p>
+      <div class="hint" style="margin-top:6px" id="ocrPre">识别引擎：未加载（打开本页会自动预载）</div>
       <div class="drop" id="ocrDrop">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" style="margin-bottom:6px">
           <rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/>
@@ -725,7 +726,7 @@ textarea:focus{outline:0;border-color:#B9C8FF;box-shadow:0 0 0 4px #E8EDFF}
       <h3>图片识别怎么用</h3>
       <p>「成绩单」页最上面：点虚线框选图（手机上会直接调相机/相册），也可以拖图进来或按 <span class="kbd">Ctrl</span>+<span class="kbd">V</span> 粘贴截图，然后点<b>开始识别</b>。</p>
       <ul>
-        <li>第一次用要联网下载识别引擎（约 7 MB 语言包 + 内核），之后浏览器会缓存，断网也能用。</li>
+        <li>识别引擎内置在本站，第一次用会从本站直接下载（约 7 MB，语言包 + 内核），之后浏览器缓存，断网也能用；打开「成绩单」页时会在后台自动预载。</li>
         <li>识别结果会先落在文本框里，<b>可以改错字</b>，确认后自动送进下面的识别框，再点「识别并填入」。</li>
         <li>手机上的「智慧识屏 / 提取文字」通常比浏览器 OCR 更准，长按图片提取文字再复制粘贴是更快的路子。</li>
         <li>识别对表格列位比较敏感：截图时尽量正对、光线均匀、只截课程表那一段，准确率会明显提高。</li>
@@ -748,8 +749,8 @@ textarea:focus{outline:0;border-color:#B9C8FF;box-shadow:0 0 0 4px #E8EDFF}
 <div class="toast" id="toast"></div>
 
 <footer style="text-align:center;color:#9AA8BF;font-size:11px;line-height:1.9;padding:22px 16px 8px">
-  绩点罗盘 v2.6 · 核心功能完全离线，数据只存在你这台设备的浏览器里<br>
-  按大纲分类 · 可导入自己的课程清单 · 图片识别首次需联网下载引擎（约 7 MB）
+  绩点罗盘 v2.7 · 核心功能完全离线（图片识别引擎已内置在本站），数据只存在你这台设备的浏览器里<br>
+  按大纲分类 · 可导入自己的课程清单 · 图片识别首次约 7 MB（本站直连，之后浏览器缓存秒开）
 </footer>
 
 <script id="core">
@@ -1695,6 +1696,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     b.classList.add('on');
     document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
     var v=el('v-'+b.dataset.v); if(v) v.classList.add('on');
+    if(b.dataset.v==='input') preloadOcr();
     window.scrollTo({top:0,behavior:'smooth'});
   });
 
@@ -1887,7 +1889,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
       }
     });
   }
-  window.GPACompass = { ocr:ocrFromDataUrl, parse:parseTranscript, clean:cleanOcr, version:'2.6' };
+  window.GPACompass = { ocr:ocrFromDataUrl, parse:parseTranscript, clean:cleanOcr, version:'2.7' };
 
   el('btnDemo').addEventListener('click', function(){
     if(!confirm('重新载入默认大纲与示例成绩（会清空当前填写）？')) return;
@@ -1897,8 +1899,13 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
   });
 
   /* ---------- 图片识别（OCR） ---------- */
-  var ocrUrl=null, ocrBusy=false, tw=null, tessPromise=null;
+  var ocrUrl=null, ocrBusy=false, tw=null, tessPromise=null, ocrMode=null, ocrPreStarted=false;
 
+  function ocrBaseUrl(){
+    var p=location.pathname||'/';
+    if(p.charAt(p.length-1)!=='/') p=p.replace(/[^\/]*$/,'');
+    return location.origin+p;
+  }
   function loadScript(src){
     return new Promise(function(res,rej){
       var s=document.createElement('script');
@@ -1908,11 +1915,19 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
       document.head.appendChild(s);
     });
   }
+  // Prefer the copy of tesseract.js bundled with this site (same fast origin, no
+  // CDN round-trip); only fall back to a public CDN when the page is opened from
+  // disk (file://) or the local copy is missing.
   function ensureTess(){
     if(window.Tesseract) return Promise.resolve(true);
     if(tessPromise) return tessPromise;
-    tessPromise = loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js')
-      .catch(function(){ return loadScript('https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js'); })
+    var isFile = location.protocol==='file:';
+    var local = ocrBaseUrl()+'ocr/tesseract.min.js';
+    var cdn = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    var cdn2 = 'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js';
+    tessPromise = (isFile ? Promise.reject(new Error('file')) : loadScript(local).then(function(){ ocrMode='local'; }))
+      .catch(function(){ return loadScript(cdn).then(function(){ ocrMode='cdn'; }); })
+      .catch(function(){ return loadScript(cdn2).then(function(){ ocrMode='cdn'; }); })
       .then(function(){
         if(!window.Tesseract) throw new Error('引擎未加载');
         return true;
@@ -1922,13 +1937,14 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
   }
   function ocrMsg(t, pct){
     var m=el('ocrMsg'); if(m) m.textContent=t;
+    var wrap=el('ocrWrap');
+    if(wrap && wrap.hidden){ var pre=el('ocrPre'); if(pre) pre.textContent='识别引擎：'+t; }
     if(pct!=null){ var b=el('ocrBar'); if(b) b.style.width=Math.max(0,Math.min(100,pct))+'%'; }
   }
   function ensureWorker(){
     return ensureTess().then(function(){
       if(tw) return tw;
-      return window.Tesseract.createWorker('eng+chi_sim', 1, {
-        langPath:'https://tessdata.projectnaptha.com/4.0.0_fast',
+      var opts={
         logger:function(m){
           var map={'loading tesseract core':'加载识别内核…','initializing tesseract':'初始化…',
                    'loading language traineddata':'下载语言包…','initializing api':'初始化 API…',
@@ -1937,11 +1953,37 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
           var pct2 = m.status==='recognizing text' ? 30+(m.progress||0)*70 : (m.progress||0)*25;
           ocrMsg(label+(m.progress!=null?' '+Math.round(m.progress*100)+'%':''), pct2);
         }
-      }).then(function(w){
+      };
+      if(ocrMode==='local'){
+        var base=ocrBaseUrl();
+        opts.workerPath=base+'ocr/worker.min.js';
+        opts.corePath=base+'ocr/core/';
+        opts.langPath=base+'ocr/lang';
+      }else{
+        opts.langPath='https://tessdata.projectnaptha.com/4.0.0_fast';
+      }
+      return window.Tesseract.createWorker('eng+chi_sim', 1, opts).then(function(w){
         tw=w;
-        try{ w.setParameters({tessedit_pageseg_mode:'6'}); }catch(e){}
+        try{
+          w.setParameters({tessedit_pageseg_mode:'6', user_defined_dpi:'300', preserve_interword_spaces:'1'});
+        }catch(e){}
+        var pre=el('ocrPre'); if(pre) pre.textContent='识别引擎：已就绪（已缓存，下次秒开）';
         return w;
       });
+    });
+  }
+  // Kick off the engine download in the background as soon as the 成绩单 view is
+  // opened, so by the time the user picks an image the worker is usually ready.
+  function preloadOcr(){
+    if(ocrPreStarted || tw || ocrBusy) return;
+    ocrPreStarted=true;
+    var pre=el('ocrPre'); if(pre) pre.textContent='识别引擎：后台预载中…';
+    ensureWorker().then(function(){
+      ocrPreStarted=false;
+    }).catch(function(){
+      ocrPreStarted=false;
+      var p=el('ocrPre');
+      if(p) p.textContent='识别引擎：预载失败（首次需联网下载约 7 MB）。可以重开本页重试，或改用手机提取文字。';
     });
   }
   function prepCanvas(img){
@@ -1991,6 +2033,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     el('ocrText').value=''; el('ocrStat').textContent='';
     ocrMsg('准备就绪',0);
     el('btnOcr').disabled=false; el('btnOcr').textContent='开始识别';
+    preloadOcr();
   }
   function ocrReset(){
     el('ocrWrap').hidden=true;

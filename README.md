@@ -4,11 +4,28 @@
 
 - 无框架、无构建、无后端、无数据库；数据只存在浏览器 localStorage。
 - 空白版：页面不含任何成绩，谁打开都是空表，自己填的分数只存在自己设备上。
+- 图片识别（OCR）引擎已内置在本站 `ocr/` 目录（tesseract.js 5.1.1 + eng/chi_sim fast 语言包），
+  首次约 7 MB、直连本站下载，之后浏览器缓存秒开；打开「成绩单」页会自动后台预载。
 
 ## 线上地址
 
 - Cloudflare Pages（主）：https://gpa-compass.pages.dev/
 - GitHub Pages（镜像）：https://chen070218.github.io/gpa-compass/
+
+## 目录结构
+
+```
+index.html            网站本体（单文件，HTML + CSS + 原生 JS）
+ocr/                  图片识别引擎（tesseract.js + core + 语言包），自托管
+  tesseract.min.js
+  worker.min.js
+  core/tesseract-core-simd-lstm.wasm.js
+  core/tesseract-core-lstm.wasm.js
+  lang/eng.traineddata.gz
+  lang/chi_sim.traineddata.gz
+_headers              Cloudflare Pages 缓存头（/ocr/* 缓存一年）
+.nojekyll             让 GitHub Pages 原样发布
+```
 
 ## 更新方式
 
