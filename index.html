@@ -2111,15 +2111,18 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
         v=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2];
         p[i]=p[i+1]=p[i+2]=v;
       }
-      // 2) Erase long straight table rules. Tesseract otherwise reads the grid
-      //    as pipes/letters and the course rows no longer parse.
+      // 2) Erase long straight table rules. A rule is a *continuous* dark run
+      //    spanning most of the image; the aligned left stems of a text column
+      //    are not (they break between rows), so they are left untouched.
       for(x=0;x<cw;x++){
-        n=0; for(y=0;y<ch;y++){ if(p[(y*cw+x)*4]<210) n++; }
-        if(n>ch*0.35){ for(y=0;y<ch;y++){ i=(y*cw+x)*4; p[i]=p[i+1]=p[i+2]=255; } }
+        var run=0, best=0;
+        for(y=0;y<ch;y++){ if(p[(y*cw+x)*4]<210){ run++; if(run>best) best=run; } else run=0; }
+        if(best>ch*0.6){ for(y=0;y<ch;y++){ i=(y*cw+x)*4; p[i]=p[i+1]=p[i+2]=255; } }
       }
       for(y=0;y<ch;y++){
-        n=0; for(x=0;x<cw;x++){ if(p[(y*cw+x)*4]<210) n++; }
-        if(n>cw*0.35){ for(x=0;x<cw;x++){ i=(y*cw+x)*4; p[i]=p[i+1]=p[i+2]=255; } }
+        var run2=0, best2=0;
+        for(x=0;x<cw;x++){ if(p[(y*cw+x)*4]<210){ run2++; if(run2>best2) best2=run2; } else run2=0; }
+        if(best2>cw*0.6){ for(x=0;x<cw;x++){ i=(y*cw+x)*4; p[i]=p[i+1]=p[i+2]=255; } }
       }
       // 3) Threshold.
       for(i=0;i<p.length;i+=4){
