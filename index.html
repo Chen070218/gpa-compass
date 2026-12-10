@@ -648,6 +648,7 @@ textarea:focus{outline:0;border-color:#B9C8FF;box-shadow:0 0 0 4px #E8EDFF}
       </div>
       <div class="row" style="margin-top:14px">
         <button class="btn" id="btnLoadCS">载入计算机科学</button>
+        <button class="btn pri" id="btnLoadMine">载入我的成绩单（18 门）</button>
         <button class="btn" id="btnLoadLog">载入物流工程</button>
         <button class="btn" id="btnResetSyl">恢复默认</button>
       </div>
@@ -749,7 +750,7 @@ textarea:focus{outline:0;border-color:#B9C8FF;box-shadow:0 0 0 4px #E8EDFF}
 <div class="toast" id="toast"></div>
 
 <footer style="text-align:center;color:#9AA8BF;font-size:11px;line-height:1.9;padding:22px 16px 8px">
-  绩点罗盘 v2.8 · 核心功能完全离线（图片识别引擎已内置在本站），数据只存在你这台设备的浏览器里<br>
+  绩点罗盘 v2.9 · 核心功能完全离线（图片识别引擎已内置在本站），数据只存在你这台设备的浏览器里<br>
   按大纲分类 · 可导入自己的课程清单 · 图片识别首次约 7 MB（本站直连，之后浏览器缓存秒开）
 </footer>
 
@@ -882,6 +883,35 @@ var PROGRAMS = [
   {id:'l_c33', sem:0, cr:3, cat:'课外', en:'Chinese Culture III-3', zh:'中国国情文化 III-3', al:['chinese culture iii-3','国情文化 iii-3'], extra:true},
   {id:'l_c41', sem:0, cr:3, cat:'课外', en:'Chinese Culture IV-1', zh:'中国国情文化 IV-1', al:['chinese culture iv-1','国情文化 iv-1'], extra:true},
   {id:'l_c42', sem:0, cr:3, cat:'课外', en:'Chinese Culture IV-2', zh:'中国国情文化 IV-2', al:['chinese culture iv-2','国情文化 iv-2'], extra:true}
+    ]
+  },
+  {
+    id:'mine',
+    name:'我的成绩单 · 第一学年（18 门）',
+    base:'BiUH · 2025 Computer Science · Semester 1–2（按成绩单课程录入；空白成绩不计入 GPA）',
+    total:255,
+    cats:['数学与统计','编程与算法','理论计算机','人工智能与机器人','系统 · 网络 · 安全',
+          '软件工程与应用','项目 / 实习','语言','毕业环节','选修','课外'],
+    preset:null,
+    mods:[
+      {id:'my_de1', sem:1, cr:6, cat:'语言', en:'German I', zh:'德语 I', al:['german i','德语i']},
+      {id:'my_en1', sem:1, cr:4, cat:'语言', en:'English I', zh:'英语 I', al:['english i','英语i']},
+      {id:'my_m1',  sem:1, cr:5, cat:'数学与统计', en:'Math I', zh:'数学 I', al:['math i','数学i']},
+      {id:'my_ipf', sem:1, cr:5, cat:'软件工程与应用', en:'Introduction to the Professional Field', zh:'职业技术导论', al:['introduction to the professional field','职业技术导论','职业领域导论']},
+      {id:'my_fai', sem:1, cr:5, cat:'人工智能与机器人', en:'Fundamentals of AI', zh:'人工智能基础', al:['fundamentals of ai','人工智能基础']},
+      {id:'my_pr1', sem:1, cr:5, cat:'编程与算法', en:'Programming I', zh:'编程 I', al:['programming i','编程i']},
+      {id:'my_os',  sem:1, cr:5, cat:'系统 · 网络 · 安全', en:'Operating Systems (Linux)', zh:'Linux 操作系统', al:['operating systems','linux操作系统','操作系统']},
+      {id:'my_e1a', sem:1, cr:3, cat:'课外', en:'Extra Curriculum: Chinese Culture IV-1', zh:'课外：中国国情文化 IV-1', al:['chinese culture iv-1','中国国情文化iv-1'], extra:true, noGpa:true},
+      {id:'my_e1b', sem:1, cr:3, cat:'课外', en:'Extra Curriculum: Chinese Culture IV-2', zh:'课外：中国国情文化 IV-2', al:['chinese culture iv-2','中国国情文化iv-2'], extra:true, noGpa:true},
+      {id:'my_de2', sem:2, cr:6, cat:'语言', en:'German II', zh:'德语 II', al:['german ii','德语ii']},
+      {id:'my_en2', sem:2, cr:4, cat:'语言', en:'English II', zh:'英语 II', al:['english ii','英语ii']},
+      {id:'my_m2',  sem:2, cr:5, cat:'数学与统计', en:'Math II', zh:'数学 II', al:['math ii','数学ii']},
+      {id:'my_ipw', sem:2, cr:5, cat:'软件工程与应用', en:'Introduction to Project Work', zh:'项目工作导论', al:['introduction to project work','项目工作导论']},
+      {id:'my_isw', sem:2, cr:5, cat:'软件工程与应用', en:'Introduction to Scientific Work', zh:'科研工作导论', al:['introduction to scientific work','科研工作导论']},
+      {id:'my_ads', sem:2, cr:5, cat:'编程与算法', en:'Algorithms and Data Structures', zh:'算法与数据结构', al:['algorithms and data structures','算法与数据结构']},
+      {id:'my_pr2', sem:2, cr:5, cat:'编程与算法', en:'Programming II', zh:'编程 II', al:['programming ii','编程ii']},
+      {id:'my_e2a', sem:2, cr:3, cat:'课外', en:'Extra Curriculum: Chinese Culture III-1', zh:'课外：中国国情文化 III-1', al:['chinese culture iii-1','中国国情文化iii-1'], extra:true, noGpa:true},
+      {id:'my_e2b', sem:2, cr:3, cat:'课外', en:'Extra Curriculum: Chinese Culture III-3', zh:'课外：中国国情文化 III-3', al:['chinese culture iii-3','中国国情文化iii-3'], extra:true, noGpa:true}
     ]
   }
 ];
@@ -1142,7 +1172,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     return mods.map(function(c){
       var g = preset && preset[c.id]!=null ? preset[c.id] : null;
       return {id:c.id, sem:c.sem, name:(c.zh||c.en||c.id), cr:c.cr, grade:g,
-              count:true, custom:false, cat:c.cat||'其他', proj:!!c.proj};
+              count:true, custom:false, cat:c.cat||'其他', proj:!!c.proj, noGpa:!!c.noGpa};
     });
   }
   function useProgram(p, keepGrades){
@@ -1155,7 +1185,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
     if(keepGrades){
       state.rows.forEach(function(r){ if(old[r.id]!=null) r.grade = old[r.id]; });
     }
-    state.total = sumCredits(p.mods);
+    state.total = p.total || sumCredits(p.mods);
   }
 
   function save(){
@@ -1932,7 +1962,7 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
       }
     });
   }
-  window.GPACompass = { ocr:ocrFromDataUrl, parse:parseTranscript, clean:cleanOcr, version:'2.8' };
+  window.GPACompass = { ocr:ocrFromDataUrl, parse:parseTranscript, clean:cleanOcr, version:'2.9' };
 
   el('btnDemo').addEventListener('click', function(){
     if(!confirm('重新载入默认大纲与示例成绩（会清空当前填写）？')) return;
@@ -2226,6 +2256,11 @@ function fmt(v,d){ return (v==null||isNaN(v)) ? '—' : (+v).toFixed(d==null?2:d
   el('btnLoadLog') && el('btnLoadLog').addEventListener('click', function(){
     if(!confirm('载入「物流工程」大纲？同名课程已填的分数会保留。')) return;
     applyProgram(PROGRAMS[1], '已载入物流工程');
+  });
+  el('btnLoadMine') && el('btnLoadMine').addEventListener('click', function(){
+    if(!confirm('载入「我的成绩单 · 第一学年」的 18 门课程？\n分数留空的课程不会计入 GPA，只算已填的。')) return;
+    applyProgram(PROGRAMS[2], '已载入你的 18 门课，去「成绩单」页填分吧');
+    var t=document.querySelector('.tab[data-v=input]'); if(t) t.click();
   });
   el('btnResetSyl') && el('btnResetSyl').addEventListener('click', function(){
     if(!confirm('恢复默认大纲并清空所有分数？')) return;
